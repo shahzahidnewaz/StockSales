@@ -1,0 +1,14 @@
+import { SetMetadata } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+
+export const ROLES_KEY = 'roles';
+export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);
+
+export const IS_PUBLIC_KEY = 'isPublic';
+export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
+
+export const ALLOW_PASSWORD_RESET_KEY = 'allowPasswordReset';
+export const AllowPasswordReset = () => SetMetadata(ALLOW_PASSWORD_RESET_KEY, true);
+
+export const IDEMPOTENT_KEY = 'idempotent';
+export const Idempotent = () => SetMetadata(IDEMPOTENT_KEY, true);

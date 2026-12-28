@@ -1,0 +1,32 @@
+{
+  "name": "stocksales",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Inventory and sales management for a single store",
+  "workspaces": ["server", "client"],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "db:start": "npm run db:start -w server",
+    "db:stop": "npm run db:stop -w server",
+    "db:status": "npm run db:status -w server",
+    "db:migrate": "npm run db:migrate -w server",
+    "db:seed": "npm run db:seed -w server",
+    "db:reset": "npm run db:reset -w server",
+    "dev": "npm run dev -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:client": "npm run dev -w client",
+    "build": "npm run build -w server && npm run build -w client",
+    "lint": "npm run lint -w server && npm run lint -w client",
+    "format": "prettier --write \"**/*.{ts,tsx,json,md,yml}\"",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w client",
+    "test": "npm run test -w server",
+    "test:e2e": "playwright test",
+    "test:k6": "k6 run tests/k6/sales.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "prettier": "3.10.3"
+  }
+}

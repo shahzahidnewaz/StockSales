@@ -1,0 +1,338 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  SALES_STAFF
+  STORE_STAFF
+
+  @@map("user_role")
+}
+
+enum PoStatus {
+  DRAFT
+  ORDERED
+  RECEIVED
+  CANCELLED
+
+  @@map("po_status")
+}
+
+enum InvStatus {
+  DRAFT
+  CONFIRMED
+  CANCELLED
+
+  @@map("inv_status")
+}
+
+enum PayMethod {
+  CASH
+  CARD
+  MOBILE_BANKING
+
+  @@map("pay_method")
+}
+
+enum MoveType {
+  RECEIPT
+  SALE
+  RETURN
+  ADJUSTMENT
+
+  @@map("move_type")
+}
+
+enum AdjReason {
+  DAMAGED
+  LOST
+  MISCOUNT
+  FOUND
+
+  @@map("adj_reason")
+}
+
+enum ItemCondition {
+  RESELLABLE
+  DAMAGED
+
+  @@map("item_cond")
+}
+
+model User {
+  id           BigInt    @id @default(autoincrement())
+  fullName     String    @map("full_name") @db.VarChar(120)
+  username     String    @db.VarChar(40)
+  email        String    @db.VarChar(254)
+  passwordHash String    @map("password_hash")
+  role         UserRole
+  isActive     Boolean   @default(true) @map("is_active")
+  mustResetPw  Boolean   @default(true) @map("must_reset_pw")
+  failedLogins Int       @default(0) @map("failed_logins") @db.SmallInt
+  lockedUntil  DateTime? @map("locked_until") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdCategories Category[]        @relation("CategoryCreator")
+  createdProducts   Product[]         @relation("ProductCreator")
+  createdSuppliers  Supplier[]        @relation("SupplierCreator")
+  createdCustomers  Customer[]        @relation("CustomerCreator")
+  createdOrders     PurchaseOrder[]   @relation("OrderCreator")
+  receivedOrders    PurchaseOrder[]   @relation("OrderReceiver")
+  createdInvoices   SalesInvoice[]    @relation("InvoiceCreator")
+  confirmedInvoices SalesInvoice[]    @relation("InvoiceConfirmer")
+  processedReturns  SalesReturn[]
+  movements         StockMovement[]
+  auditEntries      AuditLog[]
+  idempotencyKeys   IdempotencyKey[]
+  refreshTokens     RefreshToken[]
+
+  @@map("users")
+}
+
+model Category {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(80)
+  description String?  @db.VarChar(255)
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy   BigInt   @map("created_by")
+
+  creator  User      @relation("CategoryCreator", fields: [createdBy], references: [id])
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id            BigInt   @id @default(autoincrement())
+  sku           String   @db.VarChar(40)
+  name          String   @db.VarChar(120)
+  categoryId    Int      @map("category_id")
+  purchasePrice Decimal  @map("purchase_price") @db.Decimal(12, 2)
+  sellingPrice  Decimal  @map("selling_price") @db.Decimal(12, 2)
+  minStock      Int      @default(0) @map("min_stock")
+  stockQty      Int      @default(0) @map("stock_qty")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy     BigInt   @map("created_by")
+
+  category     Category            @relation(fields: [categoryId], references: [id])
+  creator      User                @relation("ProductCreator", fields: [createdBy], references: [id])
+  orderLines   PurchaseOrderLine[]
+  invoiceLines SalesInvoiceLine[]
+  movements    StockMovement[]
+
+  @@map("products")
+}
+
+model Supplier {
+  id            BigInt   @id @default(autoincrement())
+  name          String   @db.VarChar(120)
+  contactPerson String?  @map("contact_person") @db.VarChar(120)
+  phone         String   @db.Char(11)
+  email         String?  @db.VarChar(254)
+  address       String?  @db.VarChar(255)
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy     BigInt   @map("created_by")
+
+  creator User            @relation("SupplierCreator", fields: [createdBy], references: [id])
+  orders  PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+model Customer {
+  id        BigInt   @id @default(autoincrement())
+  name      String   @db.VarChar(120)
+  phone     String?  @unique @db.Char(11)
+  email     String?  @db.VarChar(254)
+  address   String?  @db.VarChar(255)
+  isWalkIn  Boolean  @default(false) @map("is_walk_in")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  invoices SalesInvoice[]
+
+  @@map("customers")
+}
+
+model PurchaseOrder {
+  id           BigInt    @id @default(autoincrement())
+  poNumber     String    @unique @map("po_number") @db.Char(14)
+  supplierId   BigInt    @map("supplier_id")
+  status       PoStatus  @default(DRAFT)
+  orderDate    DateTime  @map("order_date") @db.Date
+  expectedDate DateTime? @map("expected_date") @db.Date
+  total        Decimal   @default(0) @db.Decimal(12, 2)
+  receivedBy   BigInt?   @map("received_by")
+  receivedAt   DateTime? @map("received_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy    BigInt    @map("created_by")
+
+  supplier Supplier            @relation(fields: [supplierId], references: [id])
+  creator  User                @relation("OrderCreator", fields: [createdBy], references: [id])
+  receiver User?               @relation("OrderReceiver", fields: [receivedBy], references: [id])
+  lines    PurchaseOrderLine[]
+
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id        BigInt  @id @default(autoincrement())
+  poId      BigInt  @map("po_id")
+  productId BigInt  @map("product_id")
+  quantity  Int
+  unitCost  Decimal @map("unit_cost") @db.Decimal(12, 2)
+  lineTotal Decimal @default(dbgenerated("quantity * unit_cost")) @map("line_total") @db.Decimal(12, 2)
+
+  order   PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  product Product       @relation(fields: [productId], references: [id])
+
+  @@unique([poId, productId])
+  @@map("purchase_order_lines")
+}
+
+model SalesInvoice {
+  id            BigInt     @id @default(autoincrement())
+  invoiceNumber String?    @unique @map("invoice_number") @db.Char(15)
+  customerId    BigInt     @map("customer_id")
+  status        InvStatus  @default(DRAFT)
+  total         Decimal    @default(0) @db.Decimal(12, 2)
+  paymentMethod PayMethod? @map("payment_method")
+  confirmedBy   BigInt?    @map("confirmed_by")
+  confirmedAt   DateTime?  @map("confirmed_at") @db.Timestamptz(6)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy     BigInt     @map("created_by")
+
+  customer  Customer           @relation(fields: [customerId], references: [id])
+  creator   User               @relation("InvoiceCreator", fields: [createdBy], references: [id])
+  confirmer User?              @relation("InvoiceConfirmer", fields: [confirmedBy], references: [id])
+  lines     SalesInvoiceLine[]
+  returns   SalesReturn[]
+
+  @@map("sales_invoices")
+}
+
+model SalesInvoiceLine {
+  id        BigInt  @id @default(autoincrement())
+  invoiceId BigInt  @map("invoice_id")
+  productId BigInt  @map("product_id")
+  quantity  Int
+  unitPrice Decimal @map("unit_price") @db.Decimal(12, 2)
+  lineTotal Decimal @default(dbgenerated("quantity * unit_price")) @map("line_total") @db.Decimal(12, 2)
+
+  invoice     SalesInvoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product     Product           @relation(fields: [productId], references: [id])
+  returnLines SalesReturnLine[]
+
+  @@unique([invoiceId, productId])
+  @@map("sales_invoice_lines")
+}
+
+model SalesReturn {
+  id           BigInt   @id @default(autoincrement())
+  returnNumber String   @unique @map("return_number") @db.Char(15)
+  invoiceId    BigInt   @map("invoice_id")
+  reason       String   @db.VarChar(255)
+  refundTotal  Decimal  @map("refund_total") @db.Decimal(12, 2)
+  processedBy  BigInt   @map("processed_by")
+  processedAt  DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  invoice   SalesInvoice      @relation(fields: [invoiceId], references: [id])
+  processor User              @relation(fields: [processedBy], references: [id])
+  lines     SalesReturnLine[]
+
+  @@map("sales_returns")
+}
+
+model SalesReturnLine {
+  id            BigInt        @id @default(autoincrement())
+  returnId      BigInt        @map("return_id")
+  invoiceLineId BigInt        @map("invoice_line_id")
+  quantity      Int
+  condition     ItemCondition @map("condition")
+  refundAmount  Decimal       @map("refund_amount") @db.Decimal(12, 2)
+
+  salesReturn SalesReturn      @relation(fields: [returnId], references: [id])
+  invoiceLine SalesInvoiceLine @relation(fields: [invoiceLineId], references: [id])
+
+  @@map("sales_return_lines")
+}
+
+model StockMovement {
+  id          BigInt    @id @default(autoincrement())
+  productId   BigInt    @map("product_id")
+  type        MoveType
+  quantity    Int
+  stockBefore Int       @map("stock_before")
+  stockAfter  Int       @map("stock_after")
+  refType     String    @map("ref_type") @db.VarChar(20)
+  refId       BigInt    @map("ref_id")
+  reason      AdjReason?
+  note        String?   @db.VarChar(255)
+  userId      BigInt    @map("user_id")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  product Product @relation(fields: [productId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([productId, createdAt(sort: Desc)])
+  @@index([type, createdAt(sort: Desc)])
+  @@map("stock_movements")
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  entity     String   @db.VarChar(40)
+  entityId   BigInt   @map("entity_id")
+  action     String   @db.VarChar(40)
+  beforeJson Json?    @map("before_json")
+  afterJson  Json?    @map("after_json")
+  userId     BigInt   @map("user_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("audit_log")
+}
+
+model IdempotencyKey {
+  userId       BigInt   @map("user_id")
+  key          String   @db.Uuid
+  requestHash  String   @map("request_hash") @db.Char(64)
+  responseCode Int?     @map("response_code") @db.SmallInt
+  responseBody Json?    @map("response_body")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@id([userId, key])
+  @@map("idempotency_keys")
+}
+
+model RefreshToken {
+  id        BigInt    @id @default(autoincrement())
+  userId    BigInt    @map("user_id")
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("refresh_tokens")
+}
